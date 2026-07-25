@@ -1,0 +1,78 @@
+// ============================================================
+// Ecuación del calor por el Método de Elementos Finitos (FEM)
+//
+//   du/dt = 0.5 * Delta(u)      en (-1,1) x (-1,1), t in (0, 1]
+//   u = 0                       en la frontera (Dirichlet homogénea)
+//   u(0,x,y) = sin(x)*cos(y)    condición inicial
+//
+// Se discretiza en tiempo con Euler implícito (incondicionalmente
+// estable) y en espacio con elementos finitos P1.
+// ============================================================
+
+verbosity = 0;
+
+// ------------------------------------------------------------
+// 1. Malla: cuadrado [-1,1] x [-1,1] con 100 divisiones por lado
+// ------------------------------------------------------------
+int Nx = 100;
+mesh Th = square(Nx, Nx, [2*x - 1, 2*y - 1]);
+
+// ------------------------------------------------------------
+// 2. Espacio de elementos finitos (P1: lineal a trozos, continuo)
+// ------------------------------------------------------------
+fespace Vh(Th, P1);
+Vh u, v, uold;
+Vh f;
+
+// ------------------------------------------------------------
+// 3. Condición inicial: u(0,x,y) = sin(x)*cos(y)
+// ------------------------------------------------------------
+u = sin(x)*cos(y);
+uold = u;
+f = sin(x)*cos(y);
+
+
+// ------------------------------------------------------------
+// 4. Parámetros temporales: dt = 0.01, hasta t = 1.0
+// ------------------------------------------------------------
+real dt = 0.01;
+real T = 1.0;
+int nSteps = T/dt;   // número de pasos (100)
+real t = 0;
+
+// ------------------------------------------------------------
+// 5. Formulación variacional (Euler implícito)
+//
+//    (u - uold)/dt = 0.5 * Delta(u)
+//    => int(u*v) + 0.5*dt*int(grad(u).grad(v)) = int(uold*v)
+//
+//    Condición de contorno de Dirichlet homogénea: u = 0 en 1,2,3,4
+// ------------------------------------------------------------
+func fexact = exp(-t)*sin(x)*cos(y);
+
+problem heat(u, v)
+    = int2d(Th)(u*v)
+    + int2d(Th)(0.5*dt*(dx(u)*dx(v) + dy(u)*dy(v)))
+    - int2d(Th)(uold*v)
+    + on(1, 2, 3, 4, u = fexact);
+
+// ------------------------------------------------------------
+// 6. Bucle temporal: resuelve paso a paso hasta t = 1.0
+// ------------------------------------------------------------
+for (int n = 0; n < nSteps; n++) {
+    t = t + dt;
+    heat;               // resuelve el sistema lineal del paso actual
+    uold = u;           // la solución actual pasa a ser la anterior
+    plot(u, dim=2, cmm="t = " + t, wait=0, fill=1);
+}
+
+// ------------------------------------------------------------
+// 7. Exportación de la solución en t = 1 a un archivo de texto
+//    Formato: x  y  u(x,y)  en cada vértice de la malla
+// ------------------------------------------------------------
+{
+    ofstream file("solution_tfinal.txt");
+    for (int i = 0; i < Th.nv; i++) {
+        file << Th(i).x << " " << Th(i).y << " " << u[](i) << endl;
+    }
+}

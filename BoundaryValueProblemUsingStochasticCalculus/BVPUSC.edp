@@ -1,0 +1,68 @@
+// ============================================================================
+// BVPUSC.edp -- Solucion por elementos finitos (FreeFEM++) del problema de
+// Dirichlet asociado al generador
+//
+//     L u = sum_i b_i(x) du/dx_i + sum_{i,j} a_{ij}(x) d^2u/(dx_i dx_j)
+//
+// con los mismos datos usados en here.py / feynman_kac_solver:
+//
+//     a = I (identidad 2x2)                => term. de 2do orden = Laplaciano(u)
+//     b(x) = (1, 2)                        => drift constante
+//     g(x) = 2*pi^2*sin(pi*x)*sin(pi*y)    => termino fuente,  L u = -g en D
+//     phi(x) = 0                           => condicion de Dirichlet en dD
+//     D = (-1,1) x (-1,1)
+//
+// Formulacion debil: partiendo de  L u = -g  <=>  -Delta u - b.grad(u) = g,
+// multiplicando por v (con v = 0 en dD) e integrando por partes el termino
+// -Delta u (el termino de borde se anula porque v = 0 en dD):
+//
+//     int_D grad(u).grad(v) - int_D (b.grad(u)) v = int_D g v      para todo v
+//
+// que es exactamente la forma "solve" de abajo.
+// ============================================================================
+
+real bx = 1.0, by = 2.0;                      // drift b = (1, 2)
+func f = 2.0*pi^2*sin(pi*x)*sin(pi*y);        // fuente g(x,y)
+
+// --- Malla del cuadrado [-1,1] x [-1,1] --------------------------------
+int n = 60;                                   // subdivisiones por lado
+mesh Th = square(n, n, [-1+2*x, -1+2*y]);     // etiquetas de borde: 1,2,3,4
+
+fespace Vh(Th, P1);
+Vh u, v;
+
+// --- Problema variacional (Dirichlet homogeneo en todo el borde) -------
+solve BVP(u, v) =
+      int2d(Th)( dx(u)*dx(v) + dy(u)*dy(v) )   // Laplaciano(u) . v  (por partes)
+    - int2d(Th)( (bx*dx(u) + by*dy(u))*v )     // - b.grad(u) . v
+    - int2d(Th)( f*v )                         // - g . v  (lado derecho)
+    + on(1, 2, 3, 4, u = 0);                   // phi = 0 en dD
+
+// --- Guardar la solucion en formato .vtk / .txt para post-proceso ------
+savemesh(Th, "BVPUSC_mesh.msh");
+{
+    ofstream fu("fem_solution_field.txt");
+    fu.precision(12);
+    for (int k = 0; k < Vh.ndof; k++)
+        fu << Th(k).x << " " << Th(k).y << " " << u[][k] << endl;
+}
+
+// --- Evaluar la solucion en una grilla de puntos interiores ------------
+// (los mismos puntos se usaran en here.py para comparar contra la
+// solucion de Monte Carlo dada por feynman_kac_solver).
+int nGrid = 7;
+real margin = 0.15;
+real lo = -1.0 + margin, hi = 1.0 - margin;
+
+ofstream file("fem_solution.txt");
+file.precision(12);
+for (int i = 0; i < nGrid; i++) {
+    real px = lo + i*(hi - lo)/(nGrid - 1);
+    for (int j = 0; j < nGrid; j++) {
+        real py = lo + j*(hi - lo)/(nGrid - 1);
+        real val = u(px, py);
+        file << px << " " << py << " " << val << endl;
+    }
+}
+
+cout << "Solucion FEM escrita en fem_solution.txt (" << nGrid*nGrid << " puntos)" << endl;
